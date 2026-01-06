@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Gemini Quiz</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        body { font-family: sans-serif; background: #0f172a; color: white; text-align: center; }
+        .box { background: #1e293b; padding: 20px; border-radius: 12px; margin: 10px auto; width: 85%; max-width: 600px; border: 1px solid #334155; }
+        .hidden { display: none; }
+        button { padding: 12px; margin: 5px; cursor: pointer; border-radius: 8px; border: none; font-weight: bold; background: #3b82f6; color: white; }
+        #buzzer { background: #ef4444; width: 140px; height: 140px; border-radius: 50%; border: 6px solid #7f1d1d; }
+        #buzzer:disabled { background: #475569; border-color: #1e293b; cursor: not-allowed; }
+        textarea, input { padding: 10px; border-radius: 5px; width: 80%; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+    <h1>Gemini Quiz Game</h1>
+
+    <div id="lobby" class="box">
+        <input id="userName" placeholder="Enter Name">
+        <button onclick="join()">Join</button>
+        <button onclick="socket.emit('adminRun')" style="background: #22c55e;">ADMIN: RUN</button>
+        <p>Players: <span id="count">0</span></p>
+        <div id="adminLog" style="font-size: 0.8em; color: #94a3b8; border-top: 1px solid #334155; margin-top: 10px; padding-top: 5px;"></div>
+    </div>
+
+    <div id="waiting" class="box hidden">
+        <h2>Joined!</h2>
+        <p>Waiting for admin to start the quiz...</p>
+    </div>
+
+    <div id="writing" class="box hidden">
+        <h3>Step 1: Write your Question</h3>
+        <textarea id="myQ" placeholder="Type a challenging question..."></textarea><br>
+        <button onclick="submitQ()">Submit Question</button>
+    </div>
+
+    <div id="quiz" class="box hidden">
+        <h2 id="qDisplay"></h2>
+        <button id="buzzer" onclick="socket.emit('buzzer')">BUZZ</button>
+        <p id="buzzerMsg"></p>
+        <div id="answerArea" class="hidden">
+            <input id="myA" placeholder="Type answer...">
+            <button onclick="submitA()">Submit Answer</button>
+        </div>
+    </div>
+
+    <div id="rating" class="box hidden">
+        <h3>Rate the Student Answer:</h3>
+        <p id="answerText" style="color: #fbbf24; font-weight: bold; font-size: 1.2em;"></p>
+        <div id="rateBtns">
+            <button onclick="rate(1)">1</button><button onclick="rate(2)">2</button>
+            <button onclick="rate(3)">3</button><button onclick="rate(4)">4</button>
+            <button onclick="rate(5)">5</button>
+        </div>
+        <p>Current Avg Rating: <span id="avg">0</span>/5</p>
+    </div>
+
+    <div id="aiReview" class="box hidden" style="border-color: #fbbf24;">
+        <h3 style="color: #fbbf24;">Gemini AI Review</h3>
+        <p id="aiText" style="font-style: italic;"></p>
+        <button onclick="socket.emit('nextRoundTrigger')" style="background: #6366f1;">Next Round</button>
+    </div>
+
+    <script>
+        const socket = io();
+        let myTeam = null;
+
+        function join() {
+            const n = document.getElementById('userName').value;
+            if(!n) return alert("Name required");
+            socket.emit('join', n);
+            document.getElementById('lobby').classList.add('hidden');
+            document.getElementById('waiting').classList.remove('hidden');
+        }
+
+        function submitQ() {
+            socket.emit('submitQuestion', document.getElementById('myQ').value);
+            document.getElementById('writing').innerHTML = "<h4>Question Submitted!</h4>";
+        }
+
+        function submitA() {
+            socket.emit('submitAnswer', document.getElementById('myA').value);
+            document.getElementById('answerArea').classList.add('hidden');
+        }
+
+        function rate(v) {
+            socket.emit('submitRating', v);
+            document.getElementById('rateBtns').classList.add('hidden');
+        }
+
+        socket.on('playerCount', c => document.getElementById('count').innerText = c);
+        socket.on('adminLog', m => document.getElementById('adminLog').innerText = "Log: " + m);
+
+        socket.on('gameStart', (players) => {
+            myTeam = players[socket.id].team;
+            document.getElementById('lobby').classList.add('hidden');
+            document.getElementById('waiting').classList.add('hidden');
+            document.getElementById('writing').classList.remove('hidden');
+            alert("You are on Team " + myTeam);
+        });
+
+        socket.on('newQuestion', (data) => {
+            document.getElementById('writing').classList.add('hidden');
+            document.getElementById('aiReview').classList.add('hidden');
+            document.getElementById('rating').classList.add('hidden');
+            document.getElementById('quiz').classList.remove('hidden');
+            document.getElementById('answerArea').classList.add('hidden');
+            document.getElementById('rateBtns').classList.remove('hidden');
+            document.getElementById('avg').innerText = "0"; // Reset average display
+            
+            document.getElementById('qDisplay').innerText = data.text;
+            const isAsker = (myTeam === data.askerTeam);
+            document.getElementById('buzzer').disabled = isAsker;
+            document.getElementById('buzzerMsg').innerText = isAsker ? "Timeout! Your team asked this." : "Get ready to buzz!";
+        });
+
+        socket.on('buzzerWinner', (d) => {
+            document.getElementById('buzzerMsg').innerText = d.name + " is answering!";
+            if (socket.id === d.id) document.getElementById('answerArea').classList.remove('hidden');
+        });
+
+        socket.on('showAnswerForRating', (d) => {
+            document.getElementById('answerText').innerText = d.answer;
+            if (myTeam === d.askerTeam) {
+                document.getElementById('rating').classList.remove('hidden');
+            }
+        });
+
+        socket.on('updateAvgRating', (a) => document.getElementById('avg').innerText = a);
+        
+        socket.on('geminiResult', (t) => {
+            document.getElementById('aiReview').classList.remove('hidden');
+            document.getElementById('aiText').innerText = t;
+        });
+
+        socket.on('gameOver', () => {
+            alert("Quiz Over!");
+            location.reload();
+        });
+    </script>
+</body>
+</html>
